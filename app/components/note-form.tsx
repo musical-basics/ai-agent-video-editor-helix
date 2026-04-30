@@ -1,16 +1,17 @@
 "use client";
 
 import { useRef, useTransition } from "react";
-import type { TimelineClipWithCount } from "@/lib/types";
+import type { Note, TimelineClipWithCount } from "@/lib/types";
 import { NOTE_TYPES, PASSES } from "@/lib/types";
 import { createNote } from "@/app/actions";
 
 interface Props {
   clips: TimelineClipWithCount[];
   selectedClipId: number | null;
+  onNoteCreated?: (note: Note) => void;
 }
 
-export function NoteForm({ clips, selectedClipId }: Props) {
+export function NoteForm({ clips, selectedClipId, onNoteCreated }: Props) {
   const [pending, startTransition] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -18,7 +19,10 @@ export function NoteForm({ clips, selectedClipId }: Props) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     startTransition(async () => {
-      await createNote(data);
+      const result = await createNote(data);
+      if (!result.ok && result.note && onNoteCreated) {
+        onNoteCreated(result.note);
+      }
       formRef.current?.reset();
     });
   }

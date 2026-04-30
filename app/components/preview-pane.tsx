@@ -1,11 +1,12 @@
 "use client";
 
 import { useTransition } from "react";
-import type { TimelineClipWithCount } from "@/lib/types";
+import type { Note, TimelineClipWithCount } from "@/lib/types";
 import { createQuickNote } from "@/app/actions";
 
 interface Props {
   selectedClip: TimelineClipWithCount | null;
+  onNoteCreated?: (note: Note) => void;
 }
 
 const QUICK_ACTIONS = [
@@ -50,7 +51,7 @@ const ROLE_BADGE: Record<string, string> = {
   placeholder: "bg-neutral-800 text-neutral-400",
 };
 
-export function PreviewPane({ selectedClip }: Props) {
+export function PreviewPane({ selectedClip, onNoteCreated }: Props) {
   const [pending, startTransition] = useTransition();
 
   if (!selectedClip) {
@@ -64,7 +65,10 @@ export function PreviewPane({ selectedClip }: Props) {
   function handleQuickAction(action: string, body: string) {
     if (!selectedClip) return;
     startTransition(async () => {
-      await createQuickNote(selectedClip.id, action, body);
+      const result = await createQuickNote(selectedClip.id, action, body);
+      if (!result.ok && result.note && onNoteCreated) {
+        onNoteCreated(result.note);
+      }
     });
   }
 
@@ -106,16 +110,8 @@ export function PreviewPane({ selectedClip }: Props) {
           <tbody>
             <Row label="Source ID" value={selectedClip.source_id} />
             <Row label="Section" value={selectedClip.section} />
-            <Row
-              label="Timeline In"
-              value={selectedClip.timeline_in}
-              mono
-            />
-            <Row
-              label="Timeline Out"
-              value={selectedClip.timeline_out}
-              mono
-            />
+            <Row label="Timeline In" value={selectedClip.timeline_in} mono />
+            <Row label="Timeline Out" value={selectedClip.timeline_out} mono />
             <Row label="Source In" value={selectedClip.source_in} mono />
             <Row label="Source Out" value={selectedClip.source_out} mono />
             <Row label="Notes" value={String(selectedClip.note_count)} />

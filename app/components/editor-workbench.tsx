@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import type { Project, TimelineClipWithCount, Note } from "@/lib/types";
 import { TimelinePanel } from "./timeline-panel";
 import { PreviewPane } from "./preview-pane";
@@ -11,17 +11,37 @@ interface Props {
   project: Project;
   timelineClips: TimelineClipWithCount[];
   notes: Note[];
+  isDemo?: boolean;
 }
 
-export function EditorWorkbench({ project, timelineClips, notes }: Props) {
+export function EditorWorkbench({
+  project,
+  timelineClips,
+  notes,
+  isDemo,
+}: Props) {
   const defaultClip =
     timelineClips.find((c) => c.role === "a-roll") ?? timelineClips[0] ?? null;
   const [selectedClipId, setSelectedClipId] = useState<number | null>(
     defaultClip?.id ?? null
   );
+  // Local note state for demo mode (no DB) or optimistic pre-revalidation display
+  const [localNotes, setLocalNotes] = useState<Note[]>([]);
 
   const selectedClip =
     timelineClips.find((c) => c.id === selectedClipId) ?? null;
+
+  // Merge: local notes newest-first prepended to server notes
+  const allNotes = [...localNotes, ...notes];
+
+  const handleNoteCreated = useCallback(
+    (note: Note) => {
+      // Attach clip_name from our clips list for ledger display
+      const clip = timelineClips.find((c) => c.id === note.timeline_clip_id);
+      setLocalNotes((prev) => [{ ...note, clip_name: clip?.clip_name }, ...prev]);
+    },
+    [timelineClips]
+  );
 
   return (
     <div className="flex flex-col h-screen bg-neutral-950 text-neutral-100 overflow-hidden font-mono">
@@ -34,8 +54,13 @@ export function EditorWorkbench({ project, timelineClips, notes }: Props) {
         <span className="text-sm text-neutral-200 font-semibold">
           {project.name}
         </span>
+        {isDemo && (
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-900 text-amber-300 border border-amber-700">
+            demo · notes in-session only
+          </span>
+        )}
         <span className="ml-auto text-xs text-neutral-600">
-          {timelineClips.length} clips · {notes.length} notes
+          {timelineClips.length} clips · {allNotes.length} notes
         </span>
       </header>
 
@@ -52,7 +77,10 @@ export function EditorWorkbench({ project, timelineClips, notes }: Props) {
       <div className="flex flex-1 overflow-hidden">
         {/* Preview pane */}
         <div className="w-80 flex-none border-r border-neutral-800 overflow-y-auto">
-          <PreviewPane selectedClip={selectedClip} />
+          <PreviewPane
+            selectedClip={selectedClip}
+            onNoteCreated={handleNoteCreated}
+          />
         </div>
 
         {/* Right column: note form + ledger */}
@@ -61,10 +89,11 @@ export function EditorWorkbench({ project, timelineClips, notes }: Props) {
             <NoteForm
               clips={timelineClips}
               selectedClipId={selectedClipId}
+              onNoteCreated={handleNoteCreated}
             />
           </div>
           <div className="flex-1 overflow-y-auto p-4">
-            <NotesLedger notes={notes} clips={timelineClips} />
+            <NotesLedger notes={allNotes} clips={timelineClips} />
           </div>
         </div>
       </div>

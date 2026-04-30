@@ -5,24 +5,38 @@ import { SEED_PROJECT, SEED_CLIPS } from "./seed-data";
 
 const DB_DIR = path.join(process.cwd(), ".cut-notes");
 const DB_PATH = path.join(DB_DIR, "cut-notes.sqlite");
+// Vercel and other read-only FS environments allow writes under /tmp
+const TMP_DB_PATH = "/tmp/.cut-notes/cut-notes.sqlite";
 
 let _db: Database.Database | null = null;
+let _initialized = false;
 
-export function getDb(): Database.Database {
-  if (_db) return _db;
+export function getDb(): Database.Database | null {
+  if (_initialized) return _db;
+  _initialized = true;
 
-  if (!fs.existsSync(DB_DIR)) {
-    fs.mkdirSync(DB_DIR, { recursive: true });
+  const candidates = [DB_PATH, TMP_DB_PATH];
+
+  for (const dbPath of candidates) {
+    try {
+      const dir = path.dirname(dbPath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      const db = new Database(dbPath);
+      db.pragma("journal_mode = WAL");
+      db.pragma("foreign_keys = ON");
+      initSchema(db);
+      seedIfEmpty(db);
+      _db = db;
+      return _db;
+    } catch {
+      // try next candidate
+    }
   }
 
-  _db = new Database(DB_PATH);
-  _db.pragma("journal_mode = WAL");
-  _db.pragma("foreign_keys = ON");
-
-  initSchema(_db);
-  seedIfEmpty(_db);
-
-  return _db;
+  // No SQLite available — caller falls back to seed data
+  return null;
 }
 
 function initSchema(db: Database.Database) {

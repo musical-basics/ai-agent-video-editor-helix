@@ -2,11 +2,15 @@
 
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/db";
-import type { NoteType } from "@/lib/types";
+import type { Note, NoteType } from "@/lib/types";
 
-export async function createNote(formData: FormData) {
-  const db = getDb();
+export interface ActionResult {
+  ok: boolean;
+  /** Populated when ok=false and db unavailable — client appends to local state */
+  note: Note | null;
+}
 
+export async function createNote(formData: FormData): Promise<ActionResult> {
   const timelineClipId = formData.get("timeline_clip_id");
   const pass = (formData.get("pass") as string) || "pass-4";
   const noteType = (formData.get("note_type") as NoteType) || "observation";
@@ -14,12 +18,32 @@ export async function createNote(formData: FormData) {
   const startTime = (formData.get("start_time") as string) || null;
   const endTime = (formData.get("end_time") as string) || null;
 
-  if (!body) return { error: "Body is required" };
+  if (!body) return { ok: false, note: null };
 
-  const clip = timelineClipId
+  const clipId = timelineClipId ? Number(timelineClipId) : null;
+
+  const db = getDb();
+
+  if (!db) {
+    // Demo mode — return the note so the client can add it to local state
+    const demoNote: Note = {
+      id: Date.now(),
+      project_id: 1,
+      timeline_clip_id: clipId,
+      pass,
+      note_type: noteType,
+      body,
+      start_time: startTime || null,
+      end_time: endTime || null,
+      created_at: new Date().toISOString(),
+    };
+    return { ok: false, note: demoNote };
+  }
+
+  const clip = clipId
     ? (db
         .prepare("SELECT project_id FROM timeline_clips WHERE id = ?")
-        .get(Number(timelineClipId)) as { project_id: number } | undefined)
+        .get(clipId) as { project_id: number } | undefined)
     : null;
 
   const project = clip
@@ -28,14 +52,14 @@ export async function createNote(formData: FormData) {
         | { id: number }
         | undefined);
 
-  if (!project) return { error: "No project found" };
+  if (!project) return { ok: false, note: null };
 
   db.prepare(`
     INSERT INTO notes (project_id, timeline_clip_id, pass, note_type, body, start_time, end_time)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(
     project.id,
-    timelineClipId ? Number(timelineClipId) : null,
+    clipId,
     pass,
     noteType,
     body,
@@ -44,19 +68,35 @@ export async function createNote(formData: FormData) {
   );
 
   revalidatePath("/");
+  return { ok: true, note: null };
 }
 
 export async function createQuickNote(
   clipId: number,
   action: string,
   body: string
-) {
+): Promise<ActionResult> {
   const db = getDb();
+
+  if (!db) {
+    const demoNote: Note = {
+      id: Date.now(),
+      project_id: 1,
+      timeline_clip_id: clipId,
+      pass: "pass-4",
+      note_type: "issue",
+      body,
+      start_time: null,
+      end_time: null,
+      created_at: new Date().toISOString(),
+    };
+    return { ok: false, note: demoNote };
+  }
 
   const clip = db
     .prepare("SELECT project_id FROM timeline_clips WHERE id = ?")
     .get(clipId) as { project_id: number } | undefined;
-  if (!clip) return { error: "Clip not found" };
+  if (!clip) return { ok: false, note: null };
 
   db.prepare(`
     INSERT INTO notes (project_id, timeline_clip_id, pass, note_type, body)
@@ -64,4 +104,5 @@ export async function createQuickNote(
   `).run(clip.project_id, clipId, body);
 
   revalidatePath("/");
+  return { ok: true, note: null };
 }
